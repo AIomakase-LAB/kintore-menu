@@ -414,16 +414,6 @@ textarea.input { min-height: 80px; resize: vertical; }
 .vid-line { margin: 10px 2px 0; }
 .vid-toggle.add { background: transparent; border: 1.5px dashed var(--line); color: var(--text-2); }
 
-/* ---- ドライブのバックアップ ---- */
-.dcard { margin-top: 12px; }
-.restore-banner { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); }
-.pill.cloud { background: color-mix(in srgb, #2f7fe0 15%, transparent); color: #2f7fe0; }
-.pill.warn { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
-.thumb.dim { opacity: .55; }
-.vs-backup { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-.vs-backup .bar { height: 6px; border-radius: 3px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
-.vs-backup .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
-
 /* ---- 1週間の予定 ---- */
 .hero.rest { background: linear-gradient(140deg, #3aa57f 0%, #23845f 60%, #17694b 100%); box-shadow: 0 10px 30px rgba(35, 132, 95, .25); }
 @media (prefers-color-scheme: dark) { .hero.rest { box-shadow: none; } }
