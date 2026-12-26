@@ -2,8 +2,8 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.5.0';
-  var LS = { conn: 'km.conn', data: 'km.data', outbox: 'km.outbox', draft: 'km.draft', settings: 'km.settings', demo: 'km.demo', ivl: 'km.ivl' };
+  var VERSION = '1.6.0';
+  var LS = { conn: 'km.conn', data: 'km.data', outbox: 'km.outbox', draft: 'km.draft', settings: 'km.settings', demo: 'km.demo', ivl: 'km.ivl', plan: 'km.plan', days: 'km.days' };
   var WD = ['日', '月', '火', '水', '木', '金', '土'];
   var KIND_LABEL = { weight: '重量', bodyweight: '自重', time: '時間' };
 
@@ -21,6 +21,72 @@
       ex('ブルガリアンスクワット', 'bodyweight', 3, 10, 0, 60), ex('カーフレイズ', 'bodyweight', 3, 20, 0, 45),
       ex('サイドプランク', 'time', 2, 30, 0, 30)] }
   ];
+  // ---- 1週間の自重プラン ----
+  // 種目は「枠」ごとにレベル別（1=初級 2=中級 3=上級）の [名前, 種別, 回数または秒] を持つ。
+  var BW = {
+    push: { 1: ['膝つきプッシュアップ', 'bodyweight', 10], 2: ['プッシュアップ', 'bodyweight', 12], 3: ['デクラインプッシュアップ', 'bodyweight', 12] },
+    push2: { 1: ['インクラインプッシュアップ', 'bodyweight', 10], 2: ['ワイドプッシュアップ', 'bodyweight', 12], 3: ['アーチャープッシュアップ', 'bodyweight', 8] },
+    tri: { 1: ['ベンチディップス（膝曲げ）', 'bodyweight', 8], 2: ['ベンチディップス', 'bodyweight', 12], 3: ['ダイヤモンドプッシュアップ', 'bodyweight', 10] },
+    pike: { 1: ['ショルダータップ', 'bodyweight', 16], 2: ['パイクプッシュアップ', 'bodyweight', 8], 3: ['パイクプッシュアップ', 'bodyweight', 12] },
+    back: { 1: ['スーパーマン', 'bodyweight', 10], 2: ['スーパーマン', 'bodyweight', 15], 3: ['スーパーマン（3秒キープ）', 'bodyweight', 12] },
+    back2: { 1: ['リバーススノーエンジェル', 'bodyweight', 10], 2: ['リバーススノーエンジェル', 'bodyweight', 12], 3: ['リバーススノーエンジェル', 'bodyweight', 15] },
+    birddog: { 1: ['バードドッグ', 'bodyweight', 10], 2: ['バードドッグ', 'bodyweight', 12], 3: ['バードドッグ（3秒キープ）', 'bodyweight', 12] },
+    squat: { 1: ['スクワット', 'bodyweight', 12], 2: ['スクワット', 'bodyweight', 20], 3: ['ジャンピングスクワット', 'bodyweight', 15] },
+    lunge: { 1: ['リバースランジ', 'bodyweight', 8], 2: ['ランジ', 'bodyweight', 12], 3: ['ブルガリアンスクワット', 'bodyweight', 10] },
+    hinge: { 1: ['ヒップリフト', 'bodyweight', 12], 2: ['シングルレッグヒップリフト', 'bodyweight', 10], 3: ['シングルレッグデッドリフト', 'bodyweight', 12] },
+    wide: { 1: ['ワイドスクワット', 'bodyweight', 12], 2: ['ワイドスクワット', 'bodyweight', 20], 3: ['スクワット（3秒で下ろす）', 'bodyweight', 12] },
+    calf: { 1: ['カーフレイズ', 'bodyweight', 15], 2: ['カーフレイズ', 'bodyweight', 25], 3: ['片脚カーフレイズ', 'bodyweight', 15] },
+    plank: { 1: ['プランク', 'time', 20], 2: ['プランク', 'time', 40], 3: ['プランク', 'time', 60] },
+    side: { 1: ['サイドプランク', 'time', 15], 2: ['サイドプランク', 'time', 30], 3: ['サイドプランク', 'time', 45] },
+    crunch: { 1: ['クランチ', 'bodyweight', 10], 2: ['クランチ', 'bodyweight', 15], 3: ['バイシクルクランチ', 'bodyweight', 20] },
+    legraise: { 1: ['ニートゥチェスト', 'bodyweight', 10], 2: ['レッグレイズ', 'bodyweight', 12], 3: ['レッグレイズ', 'bodyweight', 15] },
+    deadbug: { 1: ['デッドバグ', 'bodyweight', 8], 2: ['デッドバグ', 'bodyweight', 12], 3: ['デッドバグ', 'bodyweight', 16] },
+    mountain: { 1: ['マウンテンクライマー', 'time', 20], 2: ['マウンテンクライマー', 'time', 30], 3: ['マウンテンクライマー', 'time', 40] },
+    burpee: { 1: ['スクワットスラスト', 'bodyweight', 6], 2: ['バーピー', 'bodyweight', 8], 3: ['バーピー', 'bodyweight', 12] },
+    jj: { 1: ['ジャンピングジャック', 'time', 30], 2: ['ジャンピングジャック', 'time', 40], 3: ['ジャンピングジャック', 'time', 45] },
+    knee: { 1: ['もも上げ', 'time', 20], 2: ['もも上げ', 'time', 30], 3: ['もも上げ', 'time', 40] }
+  };
+  var DAY_TYPES = {
+    full_a: { name: '全身A', slots: ['squat', 'push', 'hinge', 'plank', 'back', 'lunge'] },
+    full_b: { name: '全身B', slots: ['lunge', 'push2', 'back2', 'side', 'wide', 'crunch'] },
+    full_c: { name: '全身C', slots: ['wide', 'tri', 'hinge', 'mountain', 'deadbug', 'burpee'] },
+    upper_push: { name: '上半身（胸・肩・腕）', slots: ['push', 'pike', 'tri', 'push2', 'plank', 'crunch'] },
+    upper_pull: { name: '背中・体幹', slots: ['back', 'back2', 'birddog', 'push', 'side', 'legraise'] },
+    lower: { name: '下半身', slots: ['squat', 'hinge', 'lunge', 'calf', 'wide', 'plank'] },
+    lower_b: { name: '下半身（お尻・片脚）', slots: ['lunge', 'hinge', 'wide', 'calf', 'side', 'deadbug'] },
+    core_cardio: { name: '体幹＋有酸素', slots: ['mountain', 'crunch', 'side', 'legraise', 'jj', 'deadbug'] },
+    hiit: { name: 'HIIT（全身）', slots: ['burpee', 'jj', 'squat', 'mountain', 'knee', 'plank'], rest: 30 }
+  };
+  // 週の日数ごとの組み合わせ（同じ部位が続かない順）
+  var SPLITS = {
+    1: ['full_a'], 2: ['full_a', 'full_b'], 3: ['full_a', 'full_b', 'full_c'],
+    4: ['upper_push', 'lower', 'upper_pull', 'lower_b'],
+    5: ['upper_push', 'lower', 'core_cardio', 'upper_pull', 'lower_b'],
+    6: ['upper_push', 'lower', 'core_cardio', 'upper_pull', 'lower_b', 'hiit']
+  };
+  var PLAN_TIME = { 15: { n: 4, sets: 2 }, 30: { n: 5, sets: 3 }, 45: { n: 6, sets: 4 } };
+  var PLAN_REST = { 1: 60, 2: 50, 3: 40 };
+  var LEVEL_LABEL = { 1: '初級', 2: '中級', 3: '上級' };
+  function monFirst(d) { return (d + 6) % 7; }
+
+  /** 曜日・レベル・1回の時間から、曜日ごとのメニューを組み立てる。 */
+  function buildPlan(cfg) {
+    var days = cfg.days.slice().sort(function (a, b) { return monFirst(a) - monFirst(b); });
+    var types = SPLITS[days.length] || [];
+    var t = PLAN_TIME[cfg.minutes] || PLAN_TIME[30];
+    var sets = cfg.level === 1 ? Math.min(3, t.sets) : t.sets;
+    return days.map(function (d, i) {
+      var type = DAY_TYPES[types[i]], seen = {}, exs = [];
+      type.slots.forEach(function (slot) {
+        var e = BW[slot][cfg.level];
+        if (exs.length >= t.n || seen[e[0]]) return;
+        seen[e[0]] = 1;
+        exs.push({ name: e[0], kind: e[1], sets: sets, reps: e[2], weight: 0, rest: type.rest || PLAN_REST[cfg.level], video: '' });
+      });
+      return { day: d, name: '自重・' + type.name, exercises: exs };
+    });
+  }
+
   function ex(name, kind, sets, reps, weight, rest) {
     return { name: name, kind: kind, sets: sets, reps: reps, weight: weight, rest: rest, video: '' };
   }
@@ -46,6 +112,23 @@
     statsMetric: null
   };
   var draft = load(LS.draft, null);
+  var localDays = load(LS.days, {});  // メニューid -> 曜日（Apps Script が曜日を返さない間の控え）
+  function menuDays(m) { return m.days && m.days.length ? m.days : localDays[m.id] || []; }
+  function daysLabel(days) {
+    return days.slice().sort(function (a, b) { return monFirst(a) - monFirst(b); }).map(function (d) { return WD[d]; }).join('・');
+  }
+  function menusOn(wd) {
+    return state.data.menus.filter(function (m) { return menuDays(m).indexOf(wd) >= 0; });
+  }
+  /** Apps Script が曜日に対応したら、それまで端末だけに控えていた曜日を送り直す。 */
+  function syncLocalDays() {
+    state.data.menus.forEach(function (m) {
+      if (Array.isArray(m.days) && !m.days.length && localDays[m.id] && localDays[m.id].length) {
+        saveMenu(Object.assign({}, m, { days: localDays[m.id] }));
+      }
+    });
+  }
+  function hasSchedule() { return state.data.menus.some(function (m) { return menuDays(m).length; }); }
 
   function normalize(d) {
     d = d || {};
@@ -526,7 +609,7 @@
     return step().catch(function (e) {
       setSync('off');
       if (e.auth) toast('接続コードが無効です。設定から入れ直してください', true);
-    }).then(function () { flushing = false; });
+    }).then(function () { flushing = false; setTimeout(syncLocalDays, 0); });
   }
 
   // ---- 集計 ----
@@ -647,6 +730,45 @@
     return menus[0];
   }
 
+  function doneOn(dateStr, name) {
+    return state.data.sessions.some(function (s) { return s.date === dateStr && (!name || s.menuName === name); });
+  }
+
+  /** 曜日の予定があるときのホームの大きなカード。 */
+  function todayHero() {
+    var wd = new Date().getDay(), ms = menusOn(wd), label = '今日の予定 ・ ' + WD[wd] + '曜';
+    if (!ms.length) {
+      var next = null;
+      for (var i = 1; i <= 7 && !next; i++) {
+        var d = addDays(new Date(), i), on = menusOn(d.getDay());
+        if (on.length) next = { menu: on[0], when: i === 1 ? '明日' : WD[d.getDay()] + '曜' };
+      }
+      return '<section class="hero rest"><div class="label">' + label + '</div><h2>今日はお休みの日</h2>' +
+        '<div class="meta"><span>ストレッチや散歩で体をほぐしましょう</span></div>' +
+        (next ? '<div class="ex-chips"><span>次は' + next.when + '：' + esc(next.menu.name) + '</span></div>' : '<div class="ex-chips"></div>') +
+        '<div class="actions"><button class="btn lg alt" data-act="pick-menu">別のメニューをやる</button></div></section>';
+    }
+    var m = ms[0], done = doneOn(today(), m.name), last = menuLastDone(m);
+    return '<section class="hero"><div class="label">' + label + (done ? ' ・ 完了 ✓' : '') + '</div><h2>' + esc(m.name) + '</h2>' +
+      '<div class="meta"><span>' + m.exercises.length + '種目</span><span>' + durLabel(m) + '</span><span>' + (last ? '前回 ' + fmtAgo(last) : 'まだ未実施') + '</span></div>' +
+      '<div class="ex-chips">' + m.exercises.slice(0, 6).map(function (e) { return '<span>' + esc(e.name) + '</span>'; }).join('') + '</div>' +
+      '<div class="actions"><button class="btn lg start" data-act="start" data-id="' + esc(m.id) + '">' + icon('play') + (done ? 'もう一度やる' : 'トレーニング開始') + '</button>' +
+      '<button class="btn lg alt" data-act="pick-menu">変更</button></div></section>';
+  }
+
+  /** 今週（月〜日）の予定と実施状況。予定のある日はタップで開始できる。 */
+  function weekStrip() {
+    var ws = weekStart(new Date()), t = today(), cells = '';
+    for (var i = 0; i < 7; i++) {
+      var d = addDays(ws, i), ds = dstr(d), ms = menusOn(d.getDay()), done = doneOn(ds);
+      var short = ms.length ? ms[0].name.replace(/^自重・/, '').replace(/（.*?）/g, '').slice(0, 5) : '休み';
+      cells += '<button class="wk' + (ds === t ? ' today' : '') + (done ? ' done' : '') + (ms.length ? '' : ' off') + '"' +
+        (ms.length ? ' data-act="start" data-id="' + esc(ms[0].id) + '"' : ' disabled') + '>' +
+        '<span class="wd">' + WD[d.getDay()] + '</span><span class="wm">' + esc(short) + '</span><span class="wc">' + (done ? '✓' : ds < t && ms.length ? '–' : '') + '</span></button>';
+    }
+    return '<div class="week">' + cells + '</div>';
+  }
+
   function weekCounts() {
     var ws = dstr(weekStart(new Date()));
     var days = {};
@@ -702,6 +824,8 @@
       hero = '<section class="hero"><div class="label">トレーニング中</div><h2>' + esc(draft.menuName) + '</h2>' +
         '<div class="meta"><span>' + done + ' / ' + total + ' セット完了</span><span>' + fmtClock((Date.now() - draft.startedAt) / 1000) + ' 経過</span></div>' +
         '<div class="ex-chips"></div><div class="actions"><button class="btn lg start" data-act="resume">' + icon('play') + '再開する</button></div></section>';
+    } else if (hasSchedule()) {
+      hero = todayHero();
     } else {
       var m = suggestedMenu();
       if (!m) {
@@ -717,6 +841,8 @@
           (state.data.menus.length > 1 ? '<button class="btn lg alt" data-act="pick-menu">変更</button>' : '') + '</div></section>';
       }
     }
+
+    if (hasSchedule()) hero += weekStrip();
 
     var wk = weekCounts(), goal = state.settings.weeklyGoal;
     var stats = '<div class="stats3">' +
@@ -775,7 +901,7 @@
       var last = menuLastDone(m);
       return '<div class="card row" ' + (state.menuSort ? '' : 'data-act="menu-edit" data-id="' + esc(m.id) + '" style="cursor:pointer"') + '>' +
         '<span class="badge">' + esc(m.name.slice(0, 1)) + '</span><div class="grow"><b>' + esc(m.name) + '</b>' +
-        '<div class="muted small">' + m.exercises.length + '種目 ・ ' + durLabel(m) + ' ・ ' + (last ? fmtAgo(last) : '未実施') + '</div></div>' +
+        '<div class="muted small">' + (menuDays(m).length ? '<span class="pill accent">' + daysLabel(menuDays(m)) + '</span> ' : '') + m.exercises.length + '種目 ・ ' + durLabel(m) + ' ・ ' + (last ? fmtAgo(last) : '未実施') + '</div></div>' +
         (state.menuSort
           ? '<button class="icon-btn" data-act="menu-move" data-i="' + i + '" data-d="-1" ' + (i === 0 ? 'disabled' : '') + ' aria-label="上へ">' + icon('up') + '</button>' +
             '<button class="icon-btn" data-act="menu-move" data-i="' + i + '" data-d="1" ' + (i === menus.length - 1 ? 'disabled' : '') + ' aria-label="下へ">' + icon('down') + '</button>'
@@ -787,7 +913,9 @@
         t.exercises.map(function (e) { return esc(e.name); }).join('・') + '</div></div>' +
         '<button class="btn sm" data-act="tpl-add" data-i="' + i + '">追加</button></div>';
     }).join('');
-    return head + '<div class="stack">' + list + '</div>' + tpl;
+    var planCard = '<button class="card plan-entry" data-act="plan-open"><span class="vg-ico">📅</span><div class="grow"><b>1週間の自重プランを自動作成</b>' +
+      '<div class="muted small">曜日・レベル・時間を選ぶだけ。器具なしで、毎日のメニューを組み立てます</div></div><span class="muted chev">›</span></button>';
+    return head + planCard + '<div class="stack" style="margin-top:12px">' + list + '</div>' + tpl;
   }
 
   // 履歴
@@ -1161,14 +1289,72 @@
   var editing = null;
   function menuEditor(menu) {
     editing = JSON.parse(JSON.stringify(menu));
+    editing.days = menuDays(menu).slice();
     editing.exercises.forEach(function (e) { e._orig = e.name; });
     openSheet('<h3>' + (menu.id ? 'メニューを編集' : '新しいメニュー') + '</h3>' +
       '<label class="field"><span>メニュー名</span><input class="input" id="mName" value="' + esc(menu.name) + '" placeholder="例：胸と背中の日"></label>' +
+      '<div class="field"><span>行う曜日（ホームの「今日の予定」に出ます）</span><div id="edDays">' + daySetHtml(editing.days, 'ed-day') + '</div></div>' +
       '<div class="section-title" style="margin-top:20px">種目</div><div id="exList" class="stack"></div>' +
       '<button class="btn block" style="margin-top:12px" data-act="ex-add">' + icon('plus') + '種目を追加</button>' +
       '<div class="foot"><button class="btn block lg" data-act="sheet-close">キャンセル</button><button class="btn primary block lg" data-act="menu-save">保存</button></div>' +
       (menu.id ? '<div class="foot"><button class="btn block" data-act="menu-dup">' + icon('copy') + '複製</button><button class="btn danger block" data-act="menu-delete">' + icon('trash') + '削除</button></div>' : ''),
       function () { renderExList(); if (!menu.id) $('#mName').focus(); });
+  }
+
+  function daySetHtml(days, act) {
+    return '<div class="dayset">' + [1, 2, 3, 4, 5, 6, 0].map(function (d) {
+      return '<button data-act="' + act + '" data-d="' + d + '" class="' + (days.indexOf(d) >= 0 ? 'on' : '') + (d === 0 ? ' sun' : d === 6 ? ' sat' : '') + '">' + WD[d] + '</button>';
+    }).join('') + '</div>';
+  }
+
+  // ---- 1週間の自重プランを作る画面 ----
+  var planCfg = null;
+  function planSheet() {
+    if (!planCfg) planCfg = Object.assign({ days: [1, 3, 5], level: 1, minutes: 30, replace: true }, (load(LS.plan, {}) || {}).cfg || {});
+    var c = planCfg, prev = ((load(LS.plan, {}) || {}).ids || []).filter(function (id) { return state.data.menus.some(function (m) { return m.id === id; }); });
+    var plan = c.days.length ? buildPlan(c) : [];
+    var byDay = {};
+    plan.forEach(function (p) { byDay[p.day] = p; });
+    var preview = [1, 2, 3, 4, 5, 6, 0].map(function (d) {
+      var p = byDay[d];
+      if (!p) return '<div class="plan-day off"><b>' + WD[d] + '</b><div class="grow muted small">休み（ストレッチ・散歩）</div></div>';
+      return '<div class="plan-day"><b>' + WD[d] + '</b><div class="grow"><div><b>' + esc(p.name.replace(/^自重・/, '')) + '</b> <span class="muted small">約' + estimateMin(p) + '分</span></div>' +
+        '<div class="muted small">' + p.exercises.map(function (e) { return esc(e.name) + ' ' + e.sets + '×' + e.reps + (e.kind === 'time' ? '秒' : '回'); }).join('、') + '</div></div></div>';
+    }).join('');
+    var seg = function (act, list, cur, fmt) {
+      return '<div class="seg">' + list.map(function (v) { return '<button data-act="' + act + '" data-v="' + v + '" class="' + (cur === v ? 'on' : '') + '">' + fmt(v) + '</button>'; }).join('') + '</div>';
+    };
+    openSheet('<h3>1週間の自重プラン</h3><div class="muted small">器具なし・自宅でできる種目だけで組み立てます</div>' +
+      '<div class="field"><span>トレーニングする曜日（週' + c.days.length + '日）</span>' + daySetHtml(c.days, 'plan-day') +
+      '<div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">' +
+      [['週2', [2, 5]], ['週3', [1, 3, 5]], ['週4', [1, 2, 4, 5]], ['週5', [1, 2, 3, 4, 5]], ['週6', [1, 2, 3, 4, 5, 6]]].map(function (x) {
+        return '<button class="btn sm" data-act="plan-preset" data-v="' + x[1].join(',') + '">' + x[0] + '</button>';
+      }).join('') + '</div></div>' +
+      '<div class="field"><span>レベル</span>' + seg('plan-level', [1, 2, 3], c.level, function (v) { return LEVEL_LABEL[v]; }) +
+      '<div class="muted small" style="margin-top:6px">' + ['', '運動を始めたばかり・久しぶりの人向け（膝つきなどやさしい種目）', 'ふつうのプッシュアップが10回できる人向け', '物足りない人向け（片脚・ジャンプ系）'][c.level] + '</div></div>' +
+      '<div class="field"><span>1回の時間（休憩込みの目安）</span>' + seg('plan-min', [15, 30, 45], c.minutes, function (v) {
+        var pl = buildPlan(Object.assign({}, c, { minutes: v, days: c.days.length ? c.days : [1] }));
+        return ['短め', 'ふつう', 'しっかり'][[15, 30, 45].indexOf(v)] + '<br><small>約' + Math.max.apply(null, pl.map(estimateMin)) + '分</small>';
+      }) + '</div>' +
+      '<div class="section-title" style="margin-top:20px">この内容で作ります</div><div class="card plan-preview">' + (plan.length ? preview : '<div class="muted small">曜日を選んでください</div>') + '</div>' +
+      (prev.length ? '<div class="row" style="margin-top:14px"><span class="grow small">前回作った自重プラン（' + prev.length + '件）を置き換える</span>' +
+        '<div class="seg" style="width:130px"><button data-act="plan-replace" data-v="1" class="' + (c.replace ? 'on' : '') + '">置き換える</button><button data-act="plan-replace" data-v="0" class="' + (!c.replace ? 'on' : '') + '">残す</button></div></div>' : '') +
+      '<div class="muted small" style="margin-top:12px">※ 痛みや違和感があるときは無理せず中止してください。回数や種目は作成後にメニューから変更できます。</div>' +
+      '<div class="foot"><button class="btn block lg" data-act="sheet-close">閉じる</button><button class="btn primary block lg" data-act="plan-create"' + (plan.length ? '' : ' disabled') + '>作成する</button></div>');
+  }
+
+  function createPlan() {
+    var c = planCfg, plan = buildPlan(c), stored = load(LS.plan, {}) || {}, ids = [];
+    if (c.replace) {
+      (stored.ids || []).forEach(function (id) { if (state.data.menus.some(function (m) { return m.id === id; })) deleteMenu(id); });
+    }
+    plan.forEach(function (p) {
+      var m = { id: uid(), name: uniqueMenuName(p.name), order: state.data.menus.length, days: [p.day], exercises: p.exercises };
+      ids.push(m.id);
+      saveMenu(m);
+    });
+    save(LS.plan, { cfg: { days: c.days, level: c.level, minutes: c.minutes, replace: c.replace }, ids: ids });
+    return plan.length;
   }
 
   function renderExList() {
@@ -1803,10 +1989,35 @@
         d.menus.sort(function (a, b) { return a.order - b.order; });
       });
     },
+    'plan-open': function () { planCfg = null; planSheet(); },
+    'plan-day': function (el) {
+      var d = +el.getAttribute('data-d'), i = planCfg.days.indexOf(d);
+      if (i >= 0) planCfg.days.splice(i, 1);
+      else if (planCfg.days.length >= 6) { toast('週に1日は休みの日を入れましょう', true); return; }
+      else planCfg.days.push(d);
+      planSheet();
+    },
+    'plan-preset': function (el) { planCfg.days = el.getAttribute('data-v').split(',').map(Number); planSheet(); },
+    'plan-level': function (el) { planCfg.level = +el.getAttribute('data-v'); planSheet(); },
+    'plan-min': function (el) { planCfg.minutes = +el.getAttribute('data-v'); planSheet(); },
+    'plan-replace': function (el) { planCfg.replace = el.getAttribute('data-v') === '1'; planSheet(); },
+    'plan-create': function () {
+      if (!planCfg.days.length) return;
+      var n = createPlan();
+      closeSheet();
+      state.tab = 'home';
+      render();
+      window.scrollTo(0, 0);
+      toast('1週間のプランを作成しました（' + n + 'メニュー）');
+    },
+    'ed-day': function (el) {
+      var d = +el.getAttribute('data-d'), i = editing.days.indexOf(d);
+      if (i >= 0) editing.days.splice(i, 1); else editing.days.push(d);
+      $('#edDays').innerHTML = daySetHtml(editing.days, 'ed-day');
+    },
     'tpl-add': function (el) {
       var t = TEMPLATES[+el.getAttribute('data-i')];
-      var name = t.name, n = 2;
-      while (state.data.menus.some(function (m) { return m.name === name; })) name = t.name + ' ' + n++;
+      var name = uniqueMenuName(t.name);
       saveMenu({ id: uid(), name: name, order: state.data.menus.length, exercises: JSON.parse(JSON.stringify(t.exercises)) });
       toast('「' + name + '」を追加しました');
     },
@@ -1903,7 +2114,7 @@
       if (!confirm('「' + editing.name + '」を削除しますか？（過去の記録は残ります）')) return;
       var id = editing.id;
       closeSheet();
-      mutate('deleteMenu', { id: id }, function (d) { d.menus = d.menus.filter(function (m) { return m.id !== id; }); });
+      deleteMenu(id);
     },
 
     // 履歴
@@ -2056,6 +2267,17 @@
     }
   };
 
+  function deleteMenu(id) {
+    delete localDays[id];
+    save(LS.days, localDays);
+    mutate('deleteMenu', { id: id }, function (d) { d.menus = d.menus.filter(function (m) { return m.id !== id; }); });
+  }
+  function uniqueMenuName(base) {
+    var name = base, n = 2;
+    while (state.data.menus.some(function (m) { return m.name === name; })) name = base + ' ' + n++;
+    return name;
+  }
+
   function cleanExercises(list) {
     return list.filter(function (e) { return String(e.name).trim(); }).map(function (e) {
       return { name: String(e.name).trim(), kind: e.kind, sets: Math.max(1, +e.sets || 1), reps: Math.max(1, +e.reps || 1), weight: Math.max(0, +e.weight || 0), rest: Math.max(0, +e.rest || 0), video: String(e.video || '').trim() };
@@ -2063,6 +2285,11 @@
   }
 
   function saveMenu(m) {
+    var cur = state.data.menus.filter(function (x) { return x.id === m.id; })[0];
+    if (m.days === undefined) m.days = cur ? menuDays(cur) : [];
+    m.days = m.days.slice().sort(function (a, b) { return a - b; });
+    if (m.days.length) localDays[m.id] = m.days; else delete localDays[m.id];
+    save(LS.days, localDays);
     mutate('saveMenu', m, function (d) {
       var i = d.menus.findIndex(function (x) { return x.id === m.id; });
       if (i >= 0) d.menus[i] = m; else d.menus.push(m);
