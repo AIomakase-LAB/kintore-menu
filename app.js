@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.7.0';
+  var VERSION = '1.8.0';
   var LS = { conn: 'km.conn', data: 'km.data', outbox: 'km.outbox', draft: 'km.draft', settings: 'km.settings', demo: 'km.demo', ivl: 'km.ivl', plan: 'km.plan', days: 'km.days' };
   var WD = ['日', '月', '火', '水', '木', '金', '土'];
   var KIND_LABEL = { weight: '重量', bodyweight: '自重', time: '時間' };
@@ -194,113 +194,11 @@
   }
   var openVid = {};
 
-  // ---- 端末内の動画（IndexedDB）: 手持ちの動画ファイルをこの端末にだけ保存して再生する ----
-  var MAX_LOCAL_BYTES = 150 * 1024 * 1024;
-  var localVideos = {};   // 種目名 -> サイズ(bytes)
-  var localThumbs = {};   // 種目名 -> サムネイル(data URL)
-  var vdbPromise = null;
-  function vdb() {
-    if (!vdbPromise) {
-      vdbPromise = new Promise(function (res, rej) {
-        if (!window.indexedDB) { rej(new Error('このブラウザでは端末内に保存できません')); return; }
-        var r = indexedDB.open('kintore', 1);
-        r.onupgradeneeded = function () { r.result.createObjectStore('videos', { keyPath: 'name' }); };
-        r.onsuccess = function () { res(r.result); };
-        r.onerror = function () { rej(r.error || new Error('保存領域を開けませんでした')); };
-      });
-      vdbPromise.catch(function () { vdbPromise = null; });
-    }
-    return vdbPromise;
-  }
-  function vdbTx(mode, fn) {
-    return vdb().then(function (db) {
-      return new Promise(function (res, rej) {
-        var tx = db.transaction('videos', mode), req = fn(tx.objectStore('videos'));
-        tx.oncomplete = function () { res(req ? req.result : undefined); };
-        tx.onabort = tx.onerror = function () { rej(tx.error || new Error('保存に失敗しました（容量不足の可能性があります）')); };
-      });
-    });
-  }
-  function hasLocal(name) { return Object.prototype.hasOwnProperty.call(localVideos, name); }
-  function vdbGet(name) { return vdbTx('readonly', function (st) { return st.get(name); }); }
-  function vdbPut(name, blob, thumb) {
-    return vdbTx('readwrite', function (st) { return st.put({ name: name, blob: blob, type: blob.type, size: blob.size, thumb: thumb || null, savedAt: Date.now() }); })
-      .then(function () {
-        localVideos[name] = blob.size;
-        if (thumb) localThumbs[name] = thumb; else delete localThumbs[name];
-        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
-      });
-  }
-  function vdbDel(name) { return vdbTx('readwrite', function (st) { return st.delete(name); }).then(function () { delete localVideos[name]; delete localThumbs[name]; }); }
-  function vdbClear() { return vdbTx('readwrite', function (st) { return st.clear(); }).then(function () { localVideos = {}; localThumbs = {}; }); }
-  function vdbLoad() {
-    return vdbTx('readonly', function (st) { return st.getAll(); }).then(function (all) {
-      localVideos = {}; localThumbs = {};
-      var missing = [];
-      (all || []).forEach(function (v) {
-        localVideos[v.name] = v.size;
-        if (v.thumb) localThumbs[v.name] = v.thumb; else missing.push(v);
-      });
-      if (state.tab === 'videos') render();
-      // 旧バージョンで保存した動画にはサムネイルがないので、あとから作って保存し直す
-      missing.reduce(function (chain, v) {
-        return chain.then(function () {
-          return makeThumb(v.blob).then(function (t) {
-            if (!t) return null;
-            return vdbPut(v.name, v.blob, t).then(function () { if (state.tab === 'videos') render(); });
-          });
-        });
-      }, Promise.resolve()).catch(function () {});
-    }).catch(function () { /* 使えない環境では URL の動画だけ使う */ });
-  }
+  function dropVid(node) { node.remove(); }
 
-  /** 動画・画像から一覧用の小さなサムネイルを作る。作れない形式や時間切れのときは null。 */
-  function makeThumb(blob) {
-    return new Promise(function (res) {
-      var url = URL.createObjectURL(blob), done = false;
-      function fin(v) { if (done) return; done = true; URL.revokeObjectURL(url); res(v); }
-      function draw(src, w, h) {
-        try {
-          if (!w || !h) { fin(null); return; }
-          var k = 160 / Math.max(w, h), c = document.createElement('canvas');
-          c.width = Math.round(w * k); c.height = Math.round(h * k);
-          c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-          fin(c.toDataURL('image/jpeg', 0.7));
-        } catch (e) { fin(null); }
-      }
-      setTimeout(function () { fin(null); }, 6000);
-      if (/^image\//.test(blob.type)) {
-        var img = new Image();
-        img.onload = function () { draw(img, img.naturalWidth, img.naturalHeight); };
-        img.onerror = function () { fin(null); };
-        img.src = url;
-        return;
-      }
-      var v = document.createElement('video');
-      v.muted = true; v.playsInline = true; v.preload = 'auto';
-      v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
-      v.onloadeddata = function () { v.currentTime = Math.min(0.5, (v.duration || 1) / 3); };
-      v.onseeked = function () { draw(v, v.videoWidth, v.videoHeight); };
-      v.onerror = function () { fin(null); };
-      v.src = url;
-      v.load();
-    });
-  }
-  function fmtMB(b) { return b < 1048576 ? Math.max(1, Math.round(b / 1024)) + 'KB' : (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + 'MB'; }
-  function dropVid(node) { if (node._revoke) URL.revokeObjectURL(node._revoke); node.remove(); }
-
-  /** メニュー保存時、種目名を変えた種目の端末内の動画を新しい名前にも引き継ぐ。 */
-  function applyLocalVideos(ops) {
-    var chain = Promise.resolve();
-    ops.forEach(function (o) {
-      chain = chain.then(function () {
-        if (o.orig && o.orig !== o.name && hasLocal(o.orig) && !hasLocal(o.name)) {
-          return vdbGet(o.orig).then(function (rec) { return rec ? vdbPut(o.name, rec.blob, rec.thumb) : null; });
-        }
-        return null;
-      });
-    });
-    return chain;
+  /** 以前のバージョンで端末に保存した動画ファイルは使わなくなったので、容量を空けるため削除する。 */
+  function purgeLocalVideos() {
+    try { if (window.indexedDB) indexedDB.deleteDatabase('kintore'); } catch (e) { /* 使えない環境では何もしない */ }
   }
 
   // ---- 小物 ----
@@ -985,19 +883,10 @@
         return '<button data-act="set-step" data-v="' + n + '" class="' + (s.weightStep === n ? 'on' : '') + '">' + n + 'kg</button>';
       }).join('') + '</div></div>' +
       '<div class="field"><span>休憩・タイマー終了の音</span><div class="seg"><button data-act="set-sound" data-v="1" class="' + (s.sound ? 'on' : '') + '">鳴らす</button><button data-act="set-sound" data-v="0" class="' + (!s.sound ? 'on' : '') + '">鳴らさない</button></div></div>' +
-      localVideoSettingHtml() +
       '<div class="section-title">接続</div><div class="card"><div class="row"><div class="grow"><b>' + host + '</b><div class="muted small">未送信 ' + state.outbox.length + ' 件</div></div>' +
       (c.demo ? '' : '<button class="btn sm" data-act="sync-now">今すぐ同期</button>') + '</div></div>' +
       '<div class="foot"><button class="btn danger block" data-act="disconnect">' + (c.demo ? 'デモを終了' : '接続コードを入れ直す') + '</button></div>' +
       '<p class="muted small center" style="margin-top:16px">筋トレメニュー v' + VERSION + '</p>');
-  }
-
-  function localVideoSettingHtml() {
-    var names = Object.keys(localVideos), total = names.reduce(function (a, n) { return a + localVideos[n]; }, 0);
-    return '<div class="section-title">端末内の動画</div><div class="card row"><div class="grow"><b>' + names.length + '本' + (names.length ? ' ・ ' + fmtMB(total) : '') + '</b>' +
-      '<div class="muted small">この端末にだけ保存されます（他の端末には届きません）</div></div>' +
-      '<button class="btn sm" data-act="tab" data-tab="videos">管理</button>' +
-      (names.length ? '<button class="btn danger sm" data-act="vdb-clear">すべて削除</button>' : '') + '</div>';
   }
 
   // ---- 動画タブ ----
@@ -1013,12 +902,11 @@
   }
 
   function videoItem(name) {
-    var v = parseVideo(urlFor(name)), link = !!v && !v.error, local = hasLocal(name);
-    var bg = local && localThumbs[name] ? localThumbs[name] : link && v.type === 'youtube' ? 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg' : '';
-    var tags = (local ? '<span class="pill local">📱 スマホの動画 ' + fmtMB(localVideos[name]) + '</span>' : '') +
-      (link ? '<span class="pill link">🔗 ' + (v.type === 'youtube' ? 'YouTube' : 'リンク') + '</span>' : '');
+    var v = parseVideo(urlFor(name)), link = !!v && !v.error;
+    var bg = link && v.type === 'youtube' ? 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg' : '';
+    var tags = link ? '<span class="pill link">🔗 ' + (v.type === 'youtube' ? 'YouTube' : 'リンク') + '</span>' : '';
     return '<button class="vlist-item" data-act="vs-open" data-name="' + esc(name) + '">' +
-      '<span class="thumb' + (local || link ? ' has' : '') + '"' + (bg ? ' style="background-image:url(' + bg + ')"' : '') + '>' + (bg ? '' : local || link ? '🎬' : '＋') + '</span>' +
+      '<span class="thumb' + (link ? ' has' : '') + '"' + (bg ? ' style="background-image:url(' + bg + ')"' : '') + '>' + (bg ? '' : link ? '🎬' : '＋') + '</span>' +
       '<div class="grow"><b>' + esc(name) + '</b><div class="tags">' + (tags || '<span class="muted small">未設定 ・ タップして追加</span>') + '</div></div>' +
       '<span class="muted chev">›</span></button>';
   }
@@ -1032,33 +920,24 @@
         if (seen[n]) return;
         seen[n] = 1; total++;
         var v = parseVideo(urlFor(n));
-        if (hasLocal(n) || (v && !v.error)) withVideo++;
+        if (v && !v.error) withVideo++;
       });
       groups += '<div class="section-title">' + esc(m.name) + '</div><div class="card vlist">' + names.map(videoItem).join('') + '</div>';
     });
-    var orphans = Object.keys(localVideos).filter(function (n) { return !seen[n]; });
-    var bytes = Object.keys(localVideos).reduce(function (a, n) { return a + localVideos[n]; }, 0);
     var head = '<div class="page-head"><div><div class="eyebrow">フォーム動画</div><h1>動画</h1></div></div>';
     if (!state.data.menus.length) return head + '<div class="card empty-state"><div class="ico">🎬</div>先に「メニュー」タブでメニューを作ると、種目ごとに動画を登録できます。</div>';
     return head +
-      '<div class="card vguide"><div class="row"><span class="vg-ico">📱</span><div class="grow"><b>スマホの動画</b><div class="muted small">撮った動画やGIFを保存。圏外でも再生できます（この端末だけ）</div></div></div>' +
-      '<div class="row"><span class="vg-ico">🔗</span><div class="grow"><b>YouTubeなどのリンク</b><div class="muted small">リンクを貼るだけ。すべての端末で使えます</div></div></div>' +
-      '<div class="vg-sum tnum">動画あり <b>' + withVideo + '</b> / ' + total + '種目' + (bytes ? ' ・ 保存容量 ' + fmtMB(bytes) : '') + '</div></div>' +
-      groups +
-      (orphans.length ? '<div class="section-title">メニューにない種目の動画</div><div class="card vlist">' + orphans.map(videoItem).join('') + '</div>' : '');
+      '<div class="card vguide"><div class="row"><span class="vg-ico">🔗</span><div class="grow"><b>YouTubeなどのリンクを登録</b><div class="muted small">リンクはスプレッドシートに保存されるので、どの端末でも使えて、Safariのデータを消しても残ります</div></div></div>' +
+      '<div class="vg-sum tnum">動画あり <b>' + withVideo + '</b> / ' + total + '種目</div></div>' +
+      groups;
   }
 
   var vsName = null;
   function videoSheet(name) {
-    var url = urlFor(name), v = parseVideo(url), link = !!v && !v.error, local = hasLocal(name), inMenu = menusWith(name).length > 0;
+    var url = urlFor(name), v = parseVideo(url), link = !!v && !v.error, inMenu = menusWith(name).length > 0;
     openSheet('<h3>' + esc(name) + '</h3><div class="muted small">フォーム動画</div>' +
-      '<div class="vs-preview" id="vsPreview">' + (local || link ? '<div class="vs-empty">読み込み中…</div>' : '<div class="vs-empty">まだ動画がありません<br><span class="small">下のどちらかで追加してください</span></div>') + '</div>' +
-      (local && link ? '<div class="muted small" style="margin-top:6px">両方あるときは「スマホの動画」を再生します</div>' : '') +
-      '<div class="vs-sec"><div class="vs-head"><b>📱 スマホの動画</b><span class="muted small">この端末だけ ・ 圏外でもOK</span></div>' +
-      (local ? '<div class="row" style="margin-top:8px"><span class="grow small" style="color:var(--good)">✓ 保存済み（' + fmtMB(localVideos[name]) + '）</span><button class="btn danger sm" data-act="vs-local-del">削除</button></div>' : '') +
-      '<label class="btn ' + (local ? '' : 'primary ') + 'block file-btn" style="margin-top:10px">' + (local ? '別の動画に入れ替える' : '📁 動画を選んで保存') +
-      '<input class="file-hidden" type="file" accept="video/*,image/gif,image/webp" data-vsfile></label></div>' +
-      '<div class="vs-sec"><div class="vs-head"><b>🔗 YouTubeなどのリンク</b><span class="muted small">すべての端末で使える</span></div>' +
+      '<div class="vs-preview" id="vsPreview">' + (link ? '<div class="vs-empty">読み込み中…</div>' : '<div class="vs-empty">まだ動画がありません<br><span class="small">下にリンクを貼って保存してください</span></div>') + '</div>' +
+      '<div class="vs-sec"><div class="vs-head"><b>🔗 YouTubeなどのリンク</b><span class="muted small">スプレッドシートに保存</span></div>' +
       (inMenu
         ? '<input class="input" id="vsUrl" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://youtu.be/…" value="' + esc(url) + '" style="margin-top:8px">' +
           '<div class="small" id="vsState" style="margin:6px 2px 0">' + videoStateHtml(url) + '</div>' +
@@ -1073,14 +952,7 @@
       if (vsName !== name || !document.body.contains(box)) { dropVid(node); return; }
       box.innerHTML = ''; box.appendChild(node);
     };
-    if (local) {
-      vdbGet(name).then(function (rec) {
-        if (!rec) return;
-        var u = URL.createObjectURL(rec.blob), node = videoNode({ type: /^image\//.test(rec.type) ? 'image' : 'video', src: u });
-        node._revoke = u;
-        put(node);
-      });
-    } else if (link) put(videoNode(v));
+    if (link) put(videoNode(v));
   }
 
   /** リンクは、その種目を含むすべてのメニューに書き込む（同じ種目名なら同じ動画）。 */
@@ -1206,9 +1078,9 @@
     }).join('');
   }
   function editorVideoLine(e) {
-    var v = parseVideo(e.video), link = !!v && !v.error, local = hasLocal(e._orig || e.name);
-    if (!local && !link) return '<span class="muted">🎬 動画なし ・ 保存後に「動画」タブで追加できます</span>';
-    return '<span style="color:var(--good)">🎬 動画あり（' + [local ? 'スマホの動画' : '', link ? 'リンク' : ''].filter(Boolean).join('・') + '）</span><span class="muted"> ・ 変更は「動画」タブで</span>';
+    var v = parseVideo(e.video);
+    if (!v || v.error) return '<span class="muted">🎬 動画なし ・ 保存後に「動画」タブで追加できます</span>';
+    return '<span style="color:var(--good)">🎬 動画あり（' + (v.type === 'youtube' ? 'YouTube' : 'リンク') + '）</span><span class="muted"> ・ 変更は「動画」タブで</span>';
   }
   function videoStateHtml(url) {
     var v = parseVideo(url);
@@ -1335,7 +1207,7 @@
       '<button data-act="w-step" data-f="' + f + '" data-d="1" aria-label="増やす">＋</button></div>';
   }
 
-  function hasVideo(e) { var v = parseVideo(e.video); return hasLocal(e.name) || (!!v && !v.error); }
+  function hasVideo(e) { var v = parseVideo(e.video); return !!v && !v.error; }
 
   /** セット完了などでカードを描き直しても、再生中の動画は同じ要素のまま残して頭出しに戻さない。 */
   function rerenderExCard(ei) {
@@ -1844,10 +1716,6 @@
       saveMenu({ id: uid(), name: name, order: state.data.menus.length, exercises: JSON.parse(JSON.stringify(t.exercises)) });
       toast('「' + name + '」を追加しました');
     },
-    'vdb-clear': function () {
-      if (!confirm('この端末に保存した動画をすべて削除しますか？（メニューやURLの動画は残ります）')) return;
-      vdbClear().then(function () { settingsSheet(); toast('削除しました'); }, function (e) { toast(e.message, true); });
-    },
     // 動画タブ
     'vs-open': function (el) { videoSheet(el.getAttribute('data-name')); },
     'vs-paste': function () {
@@ -1872,11 +1740,6 @@
       if (!confirm('「' + vsName + '」のリンクを削除しますか？')) return;
       setUrlFor(vsName, '');
     },
-    'vs-local-del': function () {
-      var name = vsName;
-      if (!confirm('「' + name + '」に保存したスマホの動画を削除しますか？')) return;
-      vdbDel(name).then(function () { toast('削除しました'); afterVideoChange(name); }, function (e) { toast(e.message, true); });
-    },
     'ex-add': function () { syncEditorFields(); editing.exercises.push(ex('', 'bodyweight', 3, 10, 0, 60)); renderExList(); var c = document.querySelectorAll('#exList input[data-f="name"]'); c[c.length - 1].focus(); },
     'ex-del': function (el) {
       syncEditorFields();
@@ -1899,18 +1762,13 @@
       syncEditorFields();
       var m = editing;
       m.name = String(m.name || '').trim();
-      var ops = m.exercises.filter(function (e) { return String(e.name).trim(); }).map(function (e) {
-        return { name: String(e.name).trim(), orig: e._orig };
-      });
       m.exercises = cleanExercises(m.exercises);
       if (!m.name) { toast('メニュー名を入力してください', true); return; }
       if (!m.exercises.length) { toast('種目名を入力してください', true); return; }
       if (!m.id) { m.id = uid(); m.order = state.data.menus.length; }
-      applyLocalVideos(ops).then(function () {
-        closeSheet();
-        saveMenu(m);
-        toast('保存しました');
-      }, function (e) { toast(e.message, true); });
+      closeSheet();
+      saveMenu(m);
+      toast('保存しました');
     },
     'menu-dup': function () {
       syncEditorFields();
@@ -2011,7 +1869,8 @@
         el.textContent = '▶ フォーム動画を見る（ループ再生）';
         return;
       }
-      var name = draft.exercises[ei].name, v = parseVideo(draft.exercises[ei].video);
+      var v = parseVideo(draft.exercises[ei].video);
+      if (!v || v.error) { toast('動画が見つかりません。「動画」タブで登録し直してください', true); return; }
       var place = function (node) {
         // 同時に何本も読み込まないよう、ほかの動画は閉じる
         Array.prototype.forEach.call(document.querySelectorAll('.workout .ex-card .vid'), function (n) {
@@ -2022,21 +1881,7 @@
         openVid[ei] = true;
         el.textContent = '■ 動画を閉じる';
       };
-      var fromUrl = function () {
-        if (!v || v.error) { toast('動画が見つかりません。メニューで登録し直してください', true); return; }
-        place(videoNode(v));
-      };
-      if (!hasLocal(name)) { fromUrl(); return; }
-      // 端末に保存した動画を優先（圏外でも見られる）
-      el.disabled = true;
-      vdbGet(name).then(function (rec) {
-        el.disabled = false;
-        if (!rec) { delete localVideos[name]; fromUrl(); return; }
-        var url = URL.createObjectURL(rec.blob);
-        var node = videoNode({ type: /^image\//.test(rec.type) ? 'image' : 'video', src: url });
-        node._revoke = url;
-        place(node);
-      }, function () { el.disabled = false; fromUrl(); });
+      place(videoNode(v));
     },
     'w-video-add': function (el) { videoSheet(draft.exercises[+el.closest('[data-ei]').getAttribute('data-ei')].name); },
     'w-hold': function (el) {
@@ -2134,25 +1979,6 @@
   document.addEventListener('input', function (ev) {
     if (ev.target.id === 'vsUrl') $('#vsState').innerHTML = videoStateHtml(ev.target.value);
   });
-  // 動画タブ: スマホの動画を選んだらその場で保存する
-  document.addEventListener('change', function (ev) {
-    var t = ev.target;
-    if (!(t.matches && t.matches('input[data-vsfile]'))) return;
-    var f = t.files && t.files[0], name = vsName;
-    if (!f || !name) return;
-    if (f.size > MAX_LOCAL_BYTES) { toast('ファイルが大きすぎます（' + fmtMB(MAX_LOCAL_BYTES) + 'まで）。短く切り出してください', true); t.value = ''; return; }
-    if (!/^(video|image)\//.test(f.type)) { toast('動画または画像ファイルを選んでください', true); t.value = ''; return; }
-    var label = t.closest('label');
-    label.classList.add('busy');
-    label.firstChild.textContent = '保存中…';
-    makeThumb(f).then(function (thumb) { return vdbPut(name, f, thumb); }).then(function () {
-      toast('「' + name + '」に動画を保存しました');
-      afterVideoChange(name);
-    }, function (e) {
-      toast(e.message, true);
-      if (vsName === name) videoSheet(name);
-    });
-  });
   document.addEventListener('focusin', function (ev) {
     if (ev.target.matches('.stepper input')) setTimeout(function () { ev.target.select(); }, 0);
   });
@@ -2170,7 +1996,7 @@
 
   // ---- 起動 ----
   render();
-  vdbLoad();
+  purgeLocalVideos();
   if (state.conn && !state.conn.demo) flush();
   if (draft && state.conn) openWorkout();
 
