@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.9.0';
+  var VERSION = '1.9.1';
   var LS = { conn: 'km.conn', data: 'km.data', outbox: 'km.outbox', draft: 'km.draft', settings: 'km.settings', demo: 'km.demo', ivl: 'km.ivl', plan: 'km.plan', days: 'km.days' };
   var WD = ['日', '月', '火', '水', '木', '金', '土'];
   var KIND_LABEL = { weight: '重量', bodyweight: '自重', time: '時間' };
@@ -900,6 +900,7 @@
       '<div class="section-title">接続</div><div class="card"><div class="row"><div class="grow"><b>' + host + '</b><div class="muted small">未送信 ' + state.outbox.length + ' 件</div></div>' +
       (c.demo ? '' : '<button class="btn sm" data-act="sync-now">今すぐ同期</button>') + '</div></div>' +
       '<div class="foot"><button class="btn danger block" data-act="disconnect">' + (c.demo ? 'デモを終了' : '接続コードを入れ直す') + '</button></div>' +
+      '<button class="btn block" style="margin-top:10px" data-act="app-reload">最新版に更新する</button>' +
       '<p class="muted small center" style="margin-top:16px">筋トレメニュー v' + VERSION + '</p>');
   }
 
@@ -1900,6 +1901,10 @@
       };
       place(videoNode(v));
     },
+    'app-reload': function () {
+      if (!navigator.onLine) { toast('通信できる状態で押してください', true); return; }
+      location.reload();
+    },
     'w-how': function (el) {
       var ei = +el.closest('[data-ei]').getAttribute('data-ei');
       openHow[ei] = !openHow[ei];
@@ -2023,6 +2028,25 @@
   if (draft && state.conn) openWorkout();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
+    // 新しい版が入ったら読み込み直す（初回の登録時と、トレーニング・タイマー・入力中は除く）
+    var hadController = !!navigator.serviceWorker.controller, reloading = false;
+    var updateReady = false;
+    var applyUpdate = function () {
+      if (!updateReady || reloading || ivl || $('.workout') || $('.sheet')) return;
+      reloading = true;
+      location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController) { hadController = true; return; }
+      updateReady = true;
+      applyUpdate();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState !== 'visible') return;
+        reg.update().catch(function () {});
+        applyUpdate();
+      });
+    }).catch(function () {});
   }
 })();
