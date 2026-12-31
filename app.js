@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.8.0';
+  var VERSION = '1.9.0';
   var LS = { conn: 'km.conn', data: 'km.data', outbox: 'km.outbox', draft: 'km.draft', settings: 'km.settings', demo: 'km.demo', ivl: 'km.ivl', plan: 'km.plan', days: 'km.days' };
   var WD = ['日', '月', '火', '水', '木', '金', '土'];
   var KIND_LABEL = { weight: '重量', bodyweight: '自重', time: '時間' };
@@ -193,6 +193,20 @@
     return box;
   }
   var openVid = {};
+  var openHow = {};
+
+  // ---- やり方の説明（guide.js） ----
+  function guideFor(name) { var all = window.EXERCISE_GUIDE || {}; return Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null; }
+  function guideHtml(name) {
+    var g = guideFor(name);
+    if (!g) return '';
+    var li = function (x) { return '<li>' + esc(x) + '</li>'; };
+    return '<div class="how"><div class="how-m">鍛える部位：<b>' + esc(g.m) + '</b></div>' +
+      '<h5>やり方</h5><ol>' + g.s.map(li).join('') + '</ol>' +
+      '<h5>呼吸</h5><p>' + esc(g.b) + '</p>' +
+      '<h5>注意するポイント</h5><ul>' + g.n.map(li).join('') + '</ul>' +
+      '<p class="how-foot">痛みを感じたら、すぐに中止してください。</p></div>';
+  }
 
   function dropVid(node) { node.remove(); }
 
@@ -904,10 +918,10 @@
   function videoItem(name) {
     var v = parseVideo(urlFor(name)), link = !!v && !v.error;
     var bg = link && v.type === 'youtube' ? 'https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg' : '';
-    var tags = link ? '<span class="pill link">🔗 ' + (v.type === 'youtube' ? 'YouTube' : 'リンク') + '</span>' : '';
+    var tags = (guideFor(name) ? '<span class="pill">📖 説明あり</span>' : '') + (link ? '<span class="pill link">🔗 ' + (v.type === 'youtube' ? 'YouTube' : 'リンク') + '</span>' : '');
     return '<button class="vlist-item" data-act="vs-open" data-name="' + esc(name) + '">' +
       '<span class="thumb' + (link ? ' has' : '') + '"' + (bg ? ' style="background-image:url(' + bg + ')"' : '') + '>' + (bg ? '' : link ? '🎬' : '＋') + '</span>' +
-      '<div class="grow"><b>' + esc(name) + '</b><div class="tags">' + (tags || '<span class="muted small">未設定 ・ タップして追加</span>') + '</div></div>' +
+      '<div class="grow"><b>' + esc(name) + '</b><div class="tags">' + (tags || '<span class="muted small">タップして動画を追加</span>') + '</div></div>' +
       '<span class="muted chev">›</span></button>';
   }
 
@@ -924,7 +938,7 @@
       });
       groups += '<div class="section-title">' + esc(m.name) + '</div><div class="card vlist">' + names.map(videoItem).join('') + '</div>';
     });
-    var head = '<div class="page-head"><div><div class="eyebrow">フォーム動画</div><h1>動画</h1></div></div>';
+    var head = '<div class="page-head"><div><div class="eyebrow">種目をタップ</div><h1>やり方・動画</h1></div></div>';
     if (!state.data.menus.length) return head + '<div class="card empty-state"><div class="ico">🎬</div>先に「メニュー」タブでメニューを作ると、種目ごとに動画を登録できます。</div>';
     return head +
       '<div class="card vguide"><div class="row"><span class="vg-ico">🔗</span><div class="grow"><b>YouTubeなどのリンクを登録</b><div class="muted small">リンクはスプレッドシートに保存されるので、どの端末でも使えて、Safariのデータを消しても残ります</div></div></div>' +
@@ -935,7 +949,7 @@
   var vsName = null;
   function videoSheet(name) {
     var url = urlFor(name), v = parseVideo(url), link = !!v && !v.error, inMenu = menusWith(name).length > 0;
-    openSheet('<h3>' + esc(name) + '</h3><div class="muted small">フォーム動画</div>' +
+    openSheet('<h3>' + esc(name) + '</h3><div class="muted small">やり方とフォーム動画</div>' +
       '<div class="vs-preview" id="vsPreview">' + (link ? '<div class="vs-empty">読み込み中…</div>' : '<div class="vs-empty">まだ動画がありません<br><span class="small">下にリンクを貼って保存してください</span></div>') + '</div>' +
       '<div class="vs-sec"><div class="vs-head"><b>🔗 YouTubeなどのリンク</b><span class="muted small">スプレッドシートに保存</span></div>' +
       (inMenu
@@ -945,6 +959,7 @@
           (url ? '<button class="btn danger sm" data-act="vs-url-del">削除</button>' : '') + '</div>' +
           '<button class="btn primary block" style="margin-top:10px" data-act="vs-url-save">リンクを保存</button>'
         : '<div class="muted small" style="margin-top:8px">メニューにない種目なので、リンクは登録できません</div>') + '</div>' +
+      (guideFor(name) ? '<div class="vs-sec">' + guideHtml(name) + '</div>' : '<p class="muted small" style="margin:14px 4px 0">この種目のやり方の説明はまだありません。動画のリンクを登録して確認してください。</p>') +
       '<div class="foot"><button class="btn block lg" data-act="sheet-close">閉じる</button></div>');
     vsName = name;
     var box = $('#vsPreview');
@@ -1147,6 +1162,7 @@
       w = $('.workout');
     }
     openVid = {};
+    openHow = {};
     w.innerHTML = workoutHtml();
     document.body.style.overflow = 'hidden';
     requestWake();
@@ -1184,6 +1200,7 @@
     var bestTxt = e.best ? (isW ? '推定1RM ' + fmtNum(e.best) + 'kg' : fmtNum(e.best) + (e.kind === 'time' ? '秒' : '回')) : '';
     var h = '<div class="ex-card' + (allDone ? ' done' : '') + '" data-ei="' + ei + '"><div class="row"><div class="grow"><h4>' + esc(e.name) + '</h4>' +
       '<div class="sub">目標 ' + tgt + (bestTxt ? ' ・ ベスト ' + bestTxt : '') + ' ・ 休憩' + e.rest + '秒</div></div><span class="pill">' + KIND_LABEL[e.kind] + '</span></div>' +
+      (guideFor(e.name) ? '<button class="how-toggle" data-act="w-how">' + (openHow[ei] ? '📖 やり方を閉じる' : '📖 やり方を見る') + '</button>' + (openHow[ei] ? guideHtml(e.name) : '') : '') +
       (hasVideo(e) ? '<button class="vid-toggle" data-act="w-video">' + (openVid[ei] ? '■ 動画を閉じる' : '▶ フォーム動画を見る（ループ再生）') + '</button>'
         : '<button class="vid-toggle add" data-act="w-video-add">＋ フォーム動画を追加</button>') +
       '<div class="set-head' + (isW ? '' : ' no-w') + '"><span>SET</span>' + (isW ? '<span>KG</span>' : '') + '<span>' + (e.kind === 'time' ? '秒' : '回') + '</span><span></span></div>';
@@ -1882,6 +1899,11 @@
         el.textContent = '■ 動画を閉じる';
       };
       place(videoNode(v));
+    },
+    'w-how': function (el) {
+      var ei = +el.closest('[data-ei]').getAttribute('data-ei');
+      openHow[ei] = !openHow[ei];
+      rerenderExCard(ei);
     },
     'w-video-add': function (el) { videoSheet(draft.exercises[+el.closest('[data-ei]').getAttribute('data-ei')].name); },
     'w-hold': function (el) {

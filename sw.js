@@ -1,7 +1,7 @@
 // アプリ本体をキャッシュしてオフラインでも起動できるようにする。
 // データ通信 (script.google.com) には関与しない。
-const CACHE = 'kintore-v1.8.0';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
+const CACHE = 'kintore-v1.9.0';
+const SHELL = ['./', 'index.html', 'style.css', 'guide.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
